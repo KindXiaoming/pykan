@@ -5,6 +5,7 @@ from .KANLayer import KANLayer
 #from .Symbolic_MultKANLayer import *
 from .Symbolic_KANLayer import Symbolic_KANLayer
 from .LBFGS import *
+from .KFAC import KFAC
 import os
 import glob
 import matplotlib.pyplot as plt
@@ -1418,7 +1419,7 @@ class MultKAN(nn.Module):
             dataset : dic
                 contains dataset['train_input'], dataset['train_label'], dataset['test_input'], dataset['test_label']
             opt : str
-                "LBFGS" or "Adam"
+                "LBFGS", "Adam" or "KFAC". "KFAC" (Kronecker-factored curvature) assumes the mean squared error loss and lamb = 0.
             steps : int
                 training steps
             log : int
@@ -1488,6 +1489,7 @@ class MultKAN(nn.Module):
 
         if loss_fn == None:
             loss_fn = loss_fn_eval = lambda x, y: torch.mean((x - y) ** 2)
+            loss_fn._kan_default_mse = True
         else:
             loss_fn = loss_fn_eval = loss_fn
 
@@ -1497,6 +1499,12 @@ class MultKAN(nn.Module):
             optimizer = torch.optim.Adam(self.get_params(), lr=lr)
         elif opt == "LBFGS":
             optimizer = LBFGS(self.get_params(), lr=lr, history_size=10, line_search_fn="strong_wolfe", tolerance_grad=1e-32, tolerance_change=1e-32, tolerance_ys=1e-32)
+        elif opt == "KFAC":
+            if not getattr(loss_fn, '_kan_default_mse', False):
+                raise ValueError('opt="KFAC" only supports the default mean squared error loss')
+            if lamb > 0.:
+                raise ValueError('opt="KFAC" does not support regularization yet; use lamb=0.')
+            optimizer = KFAC(self)
 
         results = {}
         results['train_loss'] = []
@@ -1550,9 +1558,15 @@ class MultKAN(nn.Module):
 
             if _ % grid_update_freq == 0 and _ < stop_grid_update_step and update_grid and _ >= start_grid_update_step:
                 self.update_grid(dataset['train_input'][train_id])
+                if opt == "KFAC":
+                    optimizer.reset()
 
             if opt == "LBFGS":
                 optimizer.step(closure)
+
+            if opt == "KFAC":
+                train_loss = optimizer.step(dataset['train_input'][train_id], dataset['train_label'][train_id])
+                reg_ = torch.tensor(0.)
 
             if opt == "Adam":
                 pred = self.forward(dataset['train_input'][train_id], singularity_avoiding=singularity_avoiding, y_th=y_th)
