@@ -448,7 +448,8 @@ def create_dataset_from_data(inputs, labels, train_ratio=0.8, device='cpu'):
     Args:
     -----
         inputs : 2D torch.float
-        labels : 2D torch.float
+        labels : 1D or 2D torch.float
+            1D labels are converted to a single column.
         train_ratio : float
             the ratio of training fraction
         device : str
@@ -460,11 +461,15 @@ def create_dataset_from_data(inputs, labels, train_ratio=0.8, device='cpu'):
     Example
     -------
     >>> from kan.utils import create_dataset_from_data
-    >>> x = torch.normal(0,1,size=(100,2))
-    >>> y = torch.normal(0,1,size=(100,1))
-    >>> dataset = create_dataset_from_data(x, y)
-    >>> dataset['train_input'].shape
+    >>> x = torch.arange(6, dtype=torch.float32).unsqueeze(1)
+    >>> y = 2 * x[:, 0]
+    >>> dataset = create_dataset_from_data(x, y, train_ratio=0.5)
+    >>> torch.testing.assert_close(dataset['train_label'], 2 * dataset['train_input'])
+    >>> torch.testing.assert_close(dataset['test_label'], 2 * dataset['test_input'])
     '''
+    if labels.ndim == 1:
+        labels = labels.unsqueeze(1)
+
     num = inputs.shape[0]
     train_id = np.random.choice(num, int(num*train_ratio), replace=False)
     test_id = list(set(np.arange(num)) - set(train_id))
